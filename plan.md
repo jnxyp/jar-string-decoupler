@@ -36,6 +36,20 @@
 - 属性名；
 - 其它任何非字符串用途的 `CONSTANT_Utf8`。
 
+全局重写原则：
+
+```text
+所有模式都只在必要时重写。
+```
+
+也就是说：
+
+- 已经满足目标不变量的结构不应被重写；
+- 不应为了“统一处理”而无条件追加常量池项；
+- 不应无条件把 `ldc` 改成 `ldc_w`；
+- 只有当某个共享关系、索引范围或结构约束会破坏目标不变量时，才进行最小必要修改；
+- 报告中必须区分“扫描发现的问题数量”和“实际执行的重写数量”。
+
 ## 二、背景：JVM 中字符串常量的结构
 
 Java class 文件中，一个字符串字面量通常由两层常量池结构组成：
@@ -139,11 +153,13 @@ methodC:
 
 只在 `CONSTANT_String -> CONSTANT_Utf8` 层面解耦。
 
-对每一个 `CONSTANT_String`：
+对每一个 `CONSTANT_String`，仅当它当前指向的 `CONSTANT_Utf8` 不是该 `CONSTANT_String` 独占时才重写：
 
 1. 读取它当前指向的 UTF8 文本；
 2. 追加一个新的 `CONSTANT_Utf8`，内容相同；
 3. 将该 `CONSTANT_String.string_index` 改为新 UTF8 的 index。
+
+如果某个 `CONSTANT_String` 已经指向自己独占的 `CONSTANT_Utf8`，且该 UTF8 没有被任何非字符串元数据引用，则不修改它。
 
 该模式不修改方法字节码。
 
@@ -405,7 +421,10 @@ attribute_info attributes[attributes_count]
 writer 应尽量保守：
 
 - 未受影响的部分尽量原样写回；
-- 只替换必要部分：
+- 只替换必要部分；
+- 所有重写都必须先做必要性判断，避免无条件膨胀常量池或无意义改变字节码；
+- 只在实际发生修改时写出新 class bytes；
+- 只替换实际受影响的结构：
   - `constant_pool_count`；
   - constant pool bytes；
   - `string-constants` 模式下修改后的 `CONSTANT_String.string_index`；
@@ -417,13 +436,17 @@ writer 应尽量保守：
 对每一个 `CONSTANT_String`：
 
 1. 获取旧的 `string_index`；
-2. 读取对应 `CONSTANT_Utf8` 文本；
-3. 追加新的 `CONSTANT_Utf8`；
-4. 修改该 `CONSTANT_String.string_index` 指向新 UTF8。
+2. 判断该 `CONSTANT_Utf8` 是否被共享：
+   - 是否被两个或更多 `CONSTANT_String` 引用；
+   - 是否同时被 `CONSTANT_Class`、`CONSTANT_NameAndType`、属性名、描述符等非字符串结构引用；
+3. 如果没有共享，则不修改该 `CONSTANT_String`；
+4. 如果存在共享，则读取对应 `CONSTANT_Utf8` 文本；
+5. 追加新的 `CONSTANT_Utf8`；
+6. 修改该 `CONSTANT_String.string_index` 指向新 UTF8。
 
 不需要修改 method code。
 
-这个模式风险较低，建议优先实现。
+这个模式风险较低，建议优先实现。它必须避免无条件复制已经独占的 UTF8。
 
 ## 十一、ldc-sites 模式实现
 
@@ -443,10 +466,10 @@ writer 应尽量保守：
 
 原因：
 
-- 新常量池 index 很可能大于 255；
-- `ldc` 只能引用 1 字节 index；
-- `ldc_w` 可以引用 2 字节 index；
-- 统一写成 `ldc_w` 可以简化常量池 index 处理。
+   - 新常量池 index 可能大于 255；
+   - `ldc` 只能引用 1 字节 index；
+   - `ldc_w` 可以引用 2 字节 index；
+   - 当新 `CONSTANT_String` index 大于 255 时，必须写成 `ldc_w`。
 
 代价：
 
@@ -454,6 +477,12 @@ writer 应尽量保守：
 - `ldc_w` 长度为 3 字节；
 - 因此 method code 长度可能增加；
 - 必须更新所有相关 offset。
+
+注意：
+
+- 不应无条件把所有字符串 `ldc` 改成 `ldc_w`；
+- 如果新 index 小于等于 255，且原指令是 `ldc`，可以继续使用 `ldc`；
+- 只有当 index 范围要求、或其它必要条件要求改变指令长度时，才扩大为 `ldc_w`。
 
 ## 十二、Code 重写要求
 
@@ -766,6 +795,7 @@ System.out.println("abc");
 - 但需要支持处理旧版本和新版本 class 文件；
 - ASM 只用于验证和辅助，不用于 `ldc-sites` 的最终输出；
 - class 文件写回应尽量保守；
+- 所有重写都必须按需执行，已经独占且满足不变量的常量或指令不应被改写；
 - 不支持的复杂结构必须显式 fail 或 skip，不能静默生成错误 class；
 - 必须报告常量池增长；
 - 必须提供 `scan` 和 `dry-run`。
