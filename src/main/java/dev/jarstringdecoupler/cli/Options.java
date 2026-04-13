@@ -34,7 +34,11 @@ public record Options(
             }
             String name = arg.substring(2);
             if (isFlag(name)) {
-                flags.put(name, true);
+                if (i + 1 < args.length && isBooleanLiteral(args[i + 1])) {
+                    flags.put(name, Boolean.parseBoolean(args[++i]));
+                } else {
+                    flags.put(name, true);
+                }
                 continue;
             }
             if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
@@ -44,7 +48,7 @@ public record Options(
         }
 
         boolean help = flags.getOrDefault("help", false);
-        Mode mode = Mode.fromCliName(values.getOrDefault("mode", "scan"));
+        Mode mode = Mode.fromCliName(values.getOrDefault("mode", "ldc-sites"));
         Options options = new Options(
                 mode,
                 path(values.get("input")),
@@ -55,10 +59,10 @@ public record Options(
                 values.get("exclude"),
                 path(values.get("report")),
                 flags.getOrDefault("dry-run", false),
-                flags.getOrDefault("verify", false),
+                flags.getOrDefault("verify", true),
                 flags.getOrDefault("reproducible", false),
-                flags.getOrDefault("fail-on-constant-pool-overflow", false),
-                flags.getOrDefault("fail-on-unsupported-attribute", false),
+                flags.getOrDefault("fail-on-constant-pool-overflow", true),
+                flags.getOrDefault("fail-on-unsupported-attribute", true),
                 flags.getOrDefault("strip-signatures", false),
                 flags.getOrDefault("quiet", false),
                 flags.getOrDefault("verbose", false),
@@ -94,6 +98,10 @@ public record Options(
         };
     }
 
+    private static boolean isBooleanLiteral(String value) {
+        return "true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value);
+    }
+
     private static Path path(String value) {
         return value == null ? null : Path.of(value);
     }
@@ -104,18 +112,24 @@ public record Options(
         out.println("  java -jar jar-string-decoupler.jar --input-dir jars-in --output-dir jars-out --mode scan|string-constants");
         out.println();
         out.println("Options:");
-        out.println("  --mode <scan|string-constants|ldc-sites>   Default: scan");
-        out.println("  --input <path>                            Single JAR input");
-        out.println("  --output <path>                           Single JAR output");
-        out.println("  --input-dir <path>                        Batch input directory");
-        out.println("  --output-dir <path>                       Batch output directory");
-        out.println("  --include <glob>                          Batch include glob, default *.jar");
-        out.println("  --exclude <glob>                          Batch exclude glob");
-        out.println("  --report <path>                           Write JSON report");
-        out.println("  --dry-run                                 Analyze without writing output");
-        out.println("  --reproducible                            Stable timestamps and entry order");
-        out.println("  --strip-signatures                        Remove META-INF signature files");
-        out.println("  --quiet                                   Suppress summary output");
-        out.println("  --verbose                                 Include class warnings in console failures");
+        out.println("  --mode <scan|string-constants|ldc-sites>   Rewrite mode (default: ldc-sites)");
+        out.println("  --input <path>                             Single JAR input (default: none)");
+        out.println("  --output <path>                            Single JAR output (default: none)");
+        out.println("  --input-dir <path>                         Batch input directory (default: none)");
+        out.println("  --output-dir <path>                        Batch output directory (default: none)");
+        out.println("  --include <glob>                           Batch include glob (default: *.jar)");
+        out.println("  --exclude <glob>                           Batch exclude glob (default: none)");
+        out.println("  --report <path>                            Write JSON report (default: none)");
+        out.println("  --dry-run [true|false]                     Analyze without writing output (default: false)");
+        out.println("  --verify [true|false]                      Parse rewritten classes with ASM (default: true)");
+        out.println("  --reproducible [true|false]                Stable timestamps and entry order (default: false)");
+        out.println("  --fail-on-constant-pool-overflow [true|false]");
+        out.println("                                             Fail instead of skipping overflow classes (default: true)");
+        out.println("  --fail-on-unsupported-attribute [true|false]");
+        out.println("                                             Fail instead of skipping unsupported classes (default: true)");
+        out.println("  --strip-signatures [true|false]            Remove META-INF signature files (default: false)");
+        out.println("  --quiet [true|false]                       Suppress summary output (default: false)");
+        out.println("  --verbose [true|false]                     Include class warnings in console failures (default: false)");
+        out.println("  --help [true|false]                        Print this help (default: false)");
     }
 }
