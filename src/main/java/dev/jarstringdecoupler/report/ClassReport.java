@@ -135,10 +135,6 @@ public final class ClassReport {
         newUtf8Constants++;
     }
 
-    public void incrementNewStringConstants() {
-        newStringConstants++;
-    }
-
     public void addNewStringConstants(int count) {
         newStringConstants += count;
     }

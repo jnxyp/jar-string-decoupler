@@ -13,7 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class ClassBodyLdcSitesDecoupler {
-    public ClassFile decouple(ClassFile classFile, ClassReport report, boolean failOnOverflow) throws IOException {
+    public ClassFile decouple(ClassFile classFile, ClassReport report) throws IOException {
         ReferenceCounts counts = scanReferences(classFile);
         LdcSitePolicy policy = new LdcSitePolicy(classFile.constantPool(), counts.ldcReferencesByString, counts.nonLdcReferencesByString);
         RewriteBodyResult result = rewriteBody(classFile, policy, report);

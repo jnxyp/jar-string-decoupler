@@ -3,7 +3,6 @@ package dev.jarstringdecoupler.constantpool;
 import dev.jarstringdecoupler.classfile.ClassIo;
 import dev.jarstringdecoupler.classfile.ClassReader;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -114,12 +113,6 @@ public final class ConstantPool {
                 info.write(out);
             }
         }
-    }
-
-    public byte[] toBytesWithCount() throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        write(out);
-        return out.toByteArray();
     }
 
     private static int u2(byte[] bytes, int offset) {

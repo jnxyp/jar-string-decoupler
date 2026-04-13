@@ -106,7 +106,7 @@ public final class JarProcessor {
             if (options.mode() == Mode.STRING_CONSTANTS) {
                 new StringConstantsDecoupler().decouple(classFile, classReport, options.failOnConstantPoolOverflow());
             } else if (options.mode() == Mode.LDC_SITES) {
-                classFile = new ClassBodyLdcSitesDecoupler().decouple(classFile, classReport, options.failOnConstantPoolOverflow());
+                classFile = new ClassBodyLdcSitesDecoupler().decouple(classFile, classReport);
             }
             report.addClass(classReport);
             if ((options.mode() == Mode.STRING_CONSTANTS || options.mode() == Mode.LDC_SITES)

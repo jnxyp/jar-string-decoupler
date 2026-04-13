@@ -7,7 +7,6 @@ import dev.jarstringdecoupler.constantpool.ConstantPool;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public final class CodeAttributeRewriter {
@@ -33,7 +32,7 @@ public final class CodeAttributeRewriter {
 
         byte[] newCode = writeCode(code, parsed.instructions, parsed.offsetMap);
         byte[] exceptionTable = rewriteExceptionTable(reader, parsed.offsetMap);
-        byte[] nestedAttributes = rewriteNestedAttributes(reader, parsed.offsetMap, code.length, newCode.length);
+        byte[] nestedAttributes = rewriteNestedAttributes(reader, parsed.offsetMap);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ClassIo.writeU2(out, maxStack);
@@ -225,7 +224,7 @@ public final class CodeAttributeRewriter {
         return out.toByteArray();
     }
 
-    private byte[] rewriteNestedAttributes(ClassReader reader, OffsetMap offsetMap, int oldCodeLength, int newCodeLength) throws IOException {
+    private byte[] rewriteNestedAttributes(ClassReader reader, OffsetMap offsetMap) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int count = reader.readU2();
         ClassIo.writeU2(out, count);

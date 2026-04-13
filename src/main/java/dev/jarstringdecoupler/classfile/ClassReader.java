@@ -45,10 +45,6 @@ public final class ClassReader {
         return value;
     }
 
-    public long readU4Long() throws IOException {
-        return Integer.toUnsignedLong(readU4());
-    }
-
     public byte[] readBytes(int length) throws IOException {
         ensure(length);
         byte[] result = Arrays.copyOfRange(bytes, position, position + length);
