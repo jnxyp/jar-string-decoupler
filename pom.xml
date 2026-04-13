@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>dev.jarstringdecoupler</groupId>
+    <groupId>net.jnxyp.jarstringdecoupler</groupId>
     <artifactId>jar-string-decoupler</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <name>jar-string-decoupler</name>
@@ -15,7 +15,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <junit.version>5.10.2</junit.version>
         <asm.version>9.7.1</asm.version>
-        <main.class>dev.jarstringdecoupler.Main</main.class>
+        <main.class>net.jnxyp.jarstringdecoupler.Main</main.class>
     </properties>
 
     <dependencies>
