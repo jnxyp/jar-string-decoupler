@@ -6,7 +6,7 @@
 
     <groupId>net.jnxyp.jarstringdecoupler</groupId>
     <artifactId>jar-string-decoupler</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <name>jar-string-decoupler</name>
     <description>Command line tool for decoupling Java JAR string constants.</description>
 

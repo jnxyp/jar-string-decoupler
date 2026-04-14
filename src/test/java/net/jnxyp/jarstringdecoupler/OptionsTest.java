@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class OptionsTest {
     @Test
     void defaultsPreferRecommendedFullDecoupling() {
-        Options options = parse("--input", "in.jar", "--output", "out.jar");
+        Options options = parse("--input", "in.jar");
 
         assertEquals(Mode.LDC_SITES, options.mode());
         assertTrue(options.verify());

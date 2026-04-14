@@ -81,11 +81,8 @@ public record Options(
             throw new IllegalArgumentException("provide exactly one of --input or --input-dir");
         }
         if (mode != Mode.SCAN && !dryRun) {
-            if (single && output == null) {
-                throw new IllegalArgumentException("--output is required unless --mode scan or --dry-run is used");
-            }
             if (batch && outputDir == null) {
-                throw new IllegalArgumentException("--output-dir is required unless --mode scan or --dry-run is used");
+                return;
             }
         }
     }
@@ -108,15 +105,16 @@ public record Options(
 
     public static void printUsage(PrintStream out) {
         out.println("Usage:");
+        out.println("  java -jar jar-string-decoupler.jar --input in.jar");
         out.println("  java -jar jar-string-decoupler.jar --input in.jar --output out.jar --mode scan|string-constants|ldc-sites");
         out.println("  java -jar jar-string-decoupler.jar --input-dir jars-in --output-dir jars-out --mode scan|string-constants");
         out.println();
         out.println("Options:");
         out.println("  --mode <scan|string-constants|ldc-sites>   Rewrite mode (default: ldc-sites)");
         out.println("  --input <path>                             Single JAR input (default: none)");
-        out.println("  --output <path>                            Single JAR output (default: none)");
+        out.println("  --output <path>                            Single JAR output (default: <input>_decoupled.jar)");
         out.println("  --input-dir <path>                         Batch input directory (default: none)");
-        out.println("  --output-dir <path>                        Batch output directory (default: none)");
+        out.println("  --output-dir <path>                        Batch output directory (default: next to each input)");
         out.println("  --include <glob>                           Batch include glob (default: *.jar)");
         out.println("  --exclude <glob>                           Batch exclude glob (default: none)");
         out.println("  --report <path>                            Write JSON report (default: none)");

@@ -98,6 +98,21 @@ class JarProcessorFixtureTest {
         assertNoLoadedStringSharing(obfScan);
     }
 
+    @Test
+    void missingOutputDefaultsToDecoupledJarNextToInput() throws IOException {
+        requireFixtures();
+
+        Path input = tempDir.resolve("sample2.jar");
+        Files.copy(OBF_JAR, input);
+        Path defaultOutput = tempDir.resolve("sample2_decoupled.jar");
+
+        RewriteReport report = process("--input", input.toString(), "--verify", "false");
+
+        assertTrue(Files.size(defaultOutput) > 0);
+        assertEquals(defaultOutput, report.output());
+        assertEquals(572, report.classesModified());
+    }
+
     private RewriteReport process(String... args) throws IOException {
         return new JarProcessor().process(Options.parse(args));
     }

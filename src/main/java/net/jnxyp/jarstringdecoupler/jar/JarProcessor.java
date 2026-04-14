@@ -57,12 +57,15 @@ public final class JarProcessor {
             Files.createDirectories(options.outputDir());
         }
         for (Path input : inputs) {
-            Path output = options.outputDir() == null ? null : options.outputDir().resolve(input.getFileName());
+            Path output = options.outputDir() == null ? null : options.outputDir().resolve(defaultOutputFileName(input));
             processOne(input, output, options, report);
         }
     }
 
     private void processOne(Path input, Path output, Options options, RewriteReport report) throws IOException {
+        if (output == null && options.mode() != Mode.SCAN && !options.dryRun()) {
+            output = defaultOutputPath(input);
+        }
         report.setInput(input);
         if (output != null) {
             report.setOutput(output);
@@ -200,6 +203,23 @@ public final class JarProcessor {
         String upper = name.toUpperCase(Locale.ROOT);
         return upper.startsWith("META-INF/")
                 && (upper.endsWith(".SF") || upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC"));
+    }
+
+    private Path defaultOutputPath(Path input) {
+        Path fileName = defaultOutputFileName(input);
+        Path parent = input.toAbsolutePath().getParent();
+        return parent == null ? fileName : parent.resolve(fileName);
+    }
+
+    private Path defaultOutputFileName(Path input) {
+        String fileName = input.getFileName().toString();
+        String outputName;
+        if (fileName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            outputName = fileName.substring(0, fileName.length() - 4) + "_decoupled.jar";
+        } else {
+            outputName = fileName + "_decoupled.jar";
+        }
+        return Path.of(outputName);
     }
 
     private static byte[] readAll(InputStream input) throws IOException {
