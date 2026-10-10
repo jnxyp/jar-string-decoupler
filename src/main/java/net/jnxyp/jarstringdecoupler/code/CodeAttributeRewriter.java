@@ -32,7 +32,7 @@ public final class CodeAttributeRewriter {
 
         byte[] newCode = writeCode(code, parsed.instructions, parsed.offsetMap);
         byte[] exceptionTable = rewriteExceptionTable(reader, parsed.offsetMap);
-        byte[] nestedAttributes = rewriteNestedAttributes(reader, parsed.offsetMap);
+        byte[] nestedAttributes = rewriteNestedAttributes(reader, parsed.offsetMap, code, newCode);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ClassIo.writeU2(out, maxStack);
@@ -224,7 +224,7 @@ public final class CodeAttributeRewriter {
         return out.toByteArray();
     }
 
-    private byte[] rewriteNestedAttributes(ClassReader reader, OffsetMap offsetMap) throws IOException {
+    private byte[] rewriteNestedAttributes(ClassReader reader, OffsetMap offsetMap, byte[] oldCode, byte[] newCode) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int count = reader.readU2();
         ClassIo.writeU2(out, count);
@@ -236,7 +236,7 @@ public final class CodeAttributeRewriter {
             byte[] rewritten = switch (name) {
                 case "LineNumberTable" -> rewriteLineNumberTable(bytes, offsetMap);
                 case "LocalVariableTable", "LocalVariableTypeTable" -> rewriteLocalVariableTable(bytes, offsetMap);
-                case "StackMapTable" -> new StackMapTableRewriter(offsetMap).rewrite(bytes);
+                case "StackMapTable" -> new StackMapTableRewriter(offsetMap, oldCode, newCode).rewrite(bytes);
                 case "RuntimeVisibleTypeAnnotations", "RuntimeInvisibleTypeAnnotations" ->
                         throw new IOException("unsupported Code offset-bearing attribute: " + name);
                 default -> bytes;

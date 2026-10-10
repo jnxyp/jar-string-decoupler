@@ -5,145 +5,108 @@
 
 中文文档：[README_CN.md](README_CN.md)
 
-`jar-string-decoupler` is a command line tool for processing Java JAR files. Its purpose is to make string literals inside a JAR editable on a 1:1 usage-site basis, while reducing accidental side effects or code logic breakage.
+A Java 17+ command line tool that makes string literals in JAR files independently editable at each `ldc` / `ldc_w` usage site:
 
-String constants in Java class files are often reused: multiple `ldc` instructions may point to the same `CONSTANT_String`, multiple `CONSTANT_String` entries may point to the same `CONSTANT_Utf8`, and the same UTF8 entry may also be referenced by class names, method names, field names, descriptors, or attribute names. Editing strings directly by constant pool text can easily touch unrelated strings or metadata.
+```text
+each string load site -> unique CONSTANT_String -> unique CONSTANT_Utf8
+```
 
-This tool decouples string constant structures toward `each string ldc site -> unique CONSTANT_String -> unique CONSTANT_Utf8`. Already isolated string usage sites are left unchanged.
+This separates strings shared by several instructions or by metadata such as class names and descriptors. Already isolated sites stay unchanged. New constants are appended, preserving existing constant pool indices and class versions.
 
 ## Quick Start
 
-Download the latest version from [Releases](https://github.com/jnxyp/jar-string-decoupler/releases) and save it as `jar-string-decoupler.jar`.
+Download a fat JAR from [Releases](https://github.com/jnxyp/jar-string-decoupler/releases), or build from source as described below. Save it as `jar-string-decoupler.jar`.
 
-Decouple `input.jar`:
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar
-```
-
-The output file is `input_decoupled.jar`.
-
-Choose an output file:
+The examples below decouple a JAR with the default output path, choose an output path and JSON report, and scan the result without rewriting it:
 
 ```bash
-java -jar jar-string-decoupler.jar --input input.jar --output output.jar
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input input.jar
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input input.jar --output output.jar --report report.json
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input output.jar --mode scan --report scan-after.json
 ```
 
-Write a JSON report:
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --report report.json
-```
-
-Scan the rewritten JAR:
-
-```bash
-java -jar jar-string-decoupler.jar --input input_decoupled.jar --mode scan --report scan-after.json
-```
-
-After full decoupling, `sharedStringConstants`, `ldcUtf8SharedByStrings`, and `ldcUtf8SharedWithMetadata` should be `0` in the scan report.
-
-## Options
-
-Recommended full-decoupling defaults are enabled by default: `--mode ldc-sites`, `--verify true`, `--fail-on-constant-pool-overflow true`, and `--fail-on-unsupported-attribute true`.
-
-Input and output options:
-
-| Option | Description |
-| --- | --- |
-| `--input <path>` | Single input JAR. |
-| `--output <path>` | Single output JAR. If omitted, output is `<original-name>_decoupled.jar`, for example `game.jar -> game_decoupled.jar`. |
-| `--input-dir <path>` | Batch input directory. |
-| `--output-dir <path>` | Batch output directory. If omitted, output is written next to each input JAR. |
-| `--include <glob>` | Batch include glob. Default: `*.jar`. |
-| `--exclude <glob>` | Batch exclude glob. Default: none. |
-| `--report <path>` | Write a JSON report. If omitted, only a console summary is printed. |
-| `--mode <scan\|string-constants\|ldc-sites>` | Processing mode. Default: `ldc-sites`. |
-
-Boolean options can be bare flags or explicit `true` / `false` values. `--verify`, `--verify true`, and `--verify false` are all valid. Only double-dash long options are supported; `-verify false` is not.
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `--dry-run [true\|false]` | `false` | Analyze without writing output. |
-| `--verify [true\|false]` | `true` | Parse rewritten classes with ASM to make sure class structures are readable. |
-| `--reproducible [true\|false]` | `false` | Use stable JAR entry ordering and fixed output entry timestamps. |
-| `--fail-on-constant-pool-overflow [true\|false]` | `true` | Fail if constant pool growth would exceed the JVM limit. |
-| `--fail-on-unsupported-attribute [true\|false]` | `true` | Fail when an unsupported attribute may contain bytecode offsets. |
-| `--strip-signatures [true\|false]` | `false` | Remove signature files such as `META-INF/*.SF`, `*.RSA`, `*.DSA`, and `*.EC`. |
-| `--quiet [true\|false]` | `false` | Suppress the console summary. |
-| `--verbose [true\|false]` | `false` | Reserved for more detailed output. |
-| `--help [true\|false]` | `false` | Print help. |
+Without `--output`, `input.jar` produces `input_decoupled.jar`. After full decoupling, `sharedStringConstants`, `ldcUtf8SharedByStrings`, and `ldcUtf8SharedWithMetadata` should be `0` in the scan report.
 
 ## Modes
 
-### `scan`
+| Mode | Behavior |
+| --- | --- |
+| `ldc-sites` (default) | Give each string load site its own string and UTF8 constants. |
+| `string-constants` | Separate the `CONSTANT_String -> CONSTANT_Utf8` layer without rewriting bytecode; multiple load sites may still share one string constant. |
+| `scan` | Report class counts, string usage sites, sharing, constant pool sizes, and warnings without modifying the JAR. |
 
-Scans only and does not modify the JAR.
+In `ldc-sites` mode, `ldc` expands to `ldc_w` only when the new constant pool index exceeds 255. The tool relocates branches, switches, exception tables, line numbers, local variable ranges, and stack map frames to match the rewritten code.
 
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --mode scan --report scan.json
-```
+### Stack map fix in 1.0.1
 
-The report includes class counts, string `ldc` / `ldc_w` usage sites, shared `CONSTANT_String`, shared `CONSTANT_Utf8`, UTF8 entries referenced by both loaded strings and metadata, constant pool sizes, warnings, and per-class details. It is useful before and after rewriting.
+`StackMapTable` uninitialized-object entries refer to the bytecode offset of a `new` instruction. Version 1.0.1 relocates these offsets when code moves and checks that the old and new targets are `new` instruction boundaries. Object-type constant pool indices remain unchanged.
 
-### `string-constants`
+`--verify` parses methods and frames, including unchanged methods, and rejects invalid uninitialized references. A validation failure stops processing before that JAR's output is written. This is structural validation, not full JVM type verification or proof of behavioral equivalence.
 
-Decouples only the `CONSTANT_String -> CONSTANT_Utf8` layer. It does not rewrite method bytecode, so it cannot guarantee that every `ldc` usage site is independent.
+## Options
 
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --mode string-constants
-```
+The defaults are `--mode ldc-sites`, `--verify true`, `--fail-on-constant-pool-overflow true`, and `--fail-on-unsupported-attribute true`.
 
-This mode handles multiple `CONSTANT_String` entries sharing one `CONSTANT_Utf8`, and string UTF8 entries also referenced by class names, method names, field names, descriptors, and similar metadata. It appends new UTF8 entries only when needed.
+| Option | Description |
+| --- | --- |
+| `--input <path>` | Single input JAR; use either this or `--input-dir`. |
+| `--output <path>` | Output JAR; defaults to `<input-name>_decoupled.jar`. |
+| `--input-dir <path>` | Batch input directory. |
+| `--output-dir <path>` | Batch output directory; defaults to next to each input JAR. |
+| `--include <glob>` | Batch include pattern; default `*.jar`. |
+| `--exclude <glob>` | Batch exclude pattern; default none. |
+| `--report <path>` | Write a JSON report in addition to the console summary. |
+| `--mode <scan\|string-constants\|ldc-sites>` | Select a mode. |
 
-### `ldc-sites`
+Boolean options accept a bare flag or explicit `true` / `false`, for example `--verify` or `--verify false`. Use double-dash long options.
 
-Full decoupling mode, and the default. Its target is `each string ldc / ldc_w site -> unique CONSTANT_String -> unique CONSTANT_Utf8`.
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar
-```
-
-This mode rewrites method `Code` attributes and updates normal branch offsets, `tableswitch`, `lookupswitch`, exception tables, `LineNumberTable`, `LocalVariableTable`, `LocalVariableTypeTable`, and `StackMapTable`.
-
-It does not rewrite every string load site unconditionally: already isolated load sites are left unchanged; `ldc` remains `ldc` when the new constant pool index is `<= 255`; `ldc` expands to `ldc_w` only when the index no longer fits in one byte.
+| Option | Default | Description |
+| --- | --- | --- |
+| `--dry-run` | `false` | Analyze the requested transformation without writing an output JAR. |
+| `--verify` | `true` | Check class structure and uninitialized frame references. |
+| `--reproducible` | `false` | Use stable entry ordering and fixed entry timestamps. |
+| `--fail-on-constant-pool-overflow` | `true` | Fail when constant pool growth exceeds the JVM limit. |
+| `--fail-on-unsupported-attribute` | `true` | Fail on unsupported attributes that may contain bytecode offsets. |
+| `--strip-signatures` | `false` | Remove JAR signature files from the output. |
+| `--quiet` | `false` | Suppress the console summary. |
+| `--verbose` | `false` | Reserved; currently has no effect. |
+| `--help` | `false` | Print help. |
 
 ## Batch Processing
 
 ```bash
-java -jar jar-string-decoupler.jar \
-  --input-dir jars-in \
-  --output-dir jars-out \
-  --include "*.jar" \
-  --exclude "*sources.jar" \
-  --report batch-report.json
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input-dir jars-in --output-dir jars-out --include "*.jar" --exclude "*sources.jar" --report batch-report.json
 ```
 
-If `--output-dir` is omitted, output is written next to each input JAR, for example `jars-in/a.jar -> jars-in/a_decoupled.jar`.
+Without `--output-dir`, `jars-in/a.jar` produces `jars-in/a_decoupled.jar`.
 
-## Signed JARs
+## Limitations
 
-After class files are modified, the original JAR signature becomes invalid. The tool reports signed JARs. To remove `META-INF/*.SF`, `*.RSA`, `*.DSA`, and `*.EC` signature files from the output, use:
+- Code attributes `RuntimeVisibleTypeAnnotations` and `RuntimeInvisibleTypeAnnotations` are not supported when rewriting a method.
+- Short branches are not widened. Rewriting fails if a 16-bit branch offset goes out of range.
+- Old constant pool entries are retained; the tool does not compact the pool or recompute whole-class frames.
+- Modifying classes invalidates JAR signatures. Use `--strip-signatures` to remove `META-INF/*.SF`, `*.RSA`, `*.DSA`, and `*.EC` signature files.
+
+## Build and Test
+
+Use JDK 17+ and the included Maven Wrapper. No separate Maven installation is needed.
+
+Windows PowerShell:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8'
+.\mvnw.cmd test
+.\mvnw.cmd clean package
+```
+
+Linux / macOS:
 
 ```bash
-java -jar jar-string-decoupler.jar --input input.jar --strip-signatures
+export JAVA_TOOL_OPTIONS='-Dfile.encoding=UTF-8'
+./mvnw test
+./mvnw clean package
 ```
 
-## Current Limitations
+The build produces `target/jar-string-decoupler-1.0.1-all.jar`, including its runtime dependencies.
 
-- `RuntimeVisibleTypeAnnotations` and `RuntimeInvisibleTypeAnnotations` inside Code attributes are not currently supported because they may carry bytecode offsets.
-- Conditional branch widening is not implemented. If a rewritten normal 16-bit branch offset goes out of range, the tool fails instead of silently generating an invalid class.
-- The tool decouples by appending new constants. It does not remove or compact old constant pool entries.
-- `--verify` only checks that class structures can be parsed by ASM. It does not execute the JAR and does not prove behavioral equivalence.
-
-## Development
-
-Requires Java 17+ and the Maven Wrapper included in this repository.
-
-| Command | Purpose |
-| --- | --- |
-| `./mvnw -v` | Show Maven and Java versions. |
-| `./mvnw test` | Run tests. |
-| `./mvnw package` | Build the fat jar at `target/jar-string-decoupler-1.0.0-all.jar`. |
-
-Test fixture JARs are in `test-fixtures/jars/sample1.jar` and `test-fixtures/jars/sample2.jar`.
+Tests use `test-fixtures/jars/sample1.jar`, `sample2.jar`, and generated classes. They cover constant pool and frame encoding boundaries, branches and switches, uninitialized locals and stack values, JVM loading and execution, and preservation of an existing output when validation fails. The 1.0.1 tests pass on JDK 17 and 25.

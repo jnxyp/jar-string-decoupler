@@ -6,12 +6,13 @@
 
     <groupId>net.jnxyp.jarstringdecoupler</groupId>
     <artifactId>jar-string-decoupler</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <name>jar-string-decoupler</name>
     <description>Command line tool for decoupling Java JAR string constants.</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.build.outputTimestamp>2026-10-10T04:00:00Z</project.build.outputTimestamp>
         <maven.compiler.release>17</maven.compiler.release>
         <junit.version>5.10.2</junit.version>
         <asm.version>9.7.1</asm.version>
@@ -25,6 +26,11 @@
             <version>${asm.version}</version>
         </dependency>
         <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm-tree</artifactId>
+            <version>${asm.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>${junit.version}</version>
@@ -34,6 +40,11 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.0</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

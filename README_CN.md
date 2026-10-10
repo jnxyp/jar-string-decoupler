@@ -5,145 +5,108 @@
 
 English documentation: [README.md](README.md)
 
-`jar-string-decoupler` 是一个处理 Java JAR 的命令行工具。它的目的，是让 JAR 里的字符串字面量可以按“使用点”进行 1:1 修改，同时尽量避免副作用或破坏代码逻辑。
+运行于 Java 17+ 的命令行工具，让 JAR 中每个 `ldc` / `ldc_w` 字符串使用点都可以独立修改：
 
-Java class 文件里的字符串常量经常会被复用：多个 `ldc` 指令可能指向同一个 `CONSTANT_String`，多个 `CONSTANT_String` 也可能指向同一个 `CONSTANT_Utf8`，同一个 UTF8 还可能被类名、方法名、字段名、描述符或属性名引用。直接按常量池字符串修改时，很容易本来只想改一个字符串使用点，却误伤其它字符串或元数据。
+```text
+每个字符串加载点 -> 独立 CONSTANT_String -> 独立 CONSTANT_Utf8
+```
 
-这个工具会把字符串常量结构解耦，目标是让 `每个字符串 ldc 使用点 -> 独立 CONSTANT_String -> 独立 CONSTANT_Utf8`。已经独立的字符串使用点不会被无意义改写。
+它会拆分多个指令共用的字符串，以及字符串与类名、描述符等元数据共用的 UTF8。已经独立的使用点保持原样；新常量追加到常量池，保留已有索引和 class 版本。
 
 ## 快速使用
 
-从 [Release](https://github.com/jnxyp/jar-string-decoupler/releases) 页面下载最新版本，保存为 `jar-string-decoupler.jar`。
+从 [Releases](https://github.com/jnxyp/jar-string-decoupler/releases) 下载包含依赖的 Jar，或按下文从源码构建，保存为 `jar-string-decoupler.jar`。
 
-对待处理文件 `input.jar` 进行解耦：
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar
-```
-
-输出文件为 `input_decoupled.jar`。
-
-指定输出文件：
+以下命令依次演示：使用默认输出路径解耦、指定输出路径及 JSON 报告、扫描结果而不改写：
 
 ```bash
-java -jar jar-string-decoupler.jar --input input.jar --output output.jar
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input input.jar
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input input.jar --output output.jar --report report.json
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input output.jar --mode scan --report scan-after.json
 ```
 
-输出 JSON 报告：
+省略 `--output` 时，`input.jar` 输出为 `input_decoupled.jar`。完整解耦后，扫描报告中的 `sharedStringConstants`、`ldcUtf8SharedByStrings`、`ldcUtf8SharedWithMetadata` 应为 `0`。
 
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --report report.json
-```
+## 处理模式
 
-改写后可以扫描输出 JAR：
+| 模式 | 行为 |
+| --- | --- |
+| `ldc-sites`（默认） | 为每个字符串加载点分配独立的字符串常量和 UTF8。 |
+| `string-constants` | 只拆分 `CONSTANT_String -> CONSTANT_Utf8` 层，不改写字节码；多个加载点仍可能共用字符串常量。 |
+| `scan` | 统计 class 数量、字符串使用点、共享关系、常量池大小和警告，不修改 Jar。 |
 
-```bash
-java -jar jar-string-decoupler.jar --input input_decoupled.jar --mode scan --report scan-after.json
-```
+`ldc-sites` 模式只在新常量池索引超过 255 时将 `ldc` 扩展为 `ldc_w`，并同步调整分支、switch、异常表、行号、局部变量范围和栈映射帧的位置。
 
-完整解耦后，扫描报告里的 `sharedStringConstants`、`ldcUtf8SharedByStrings`、`ldcUtf8SharedWithMetadata` 应该为 `0`。
+### 1.0.1 帧表修复
+
+`StackMapTable` 中的未初始化对象条目记录的是 `new` 指令的字节码偏移。1.0.1 会在代码移动时同步调整该偏移，并检查改写前后的目标均为 `new` 指令边界；对象类型条目中的常量池索引保持不变。
+
+`--verify` 会解析方法和帧表，包括未改写的方法，并拒绝无效的未初始化对象引用。校验失败时，在写入该 Jar 的输出前终止处理。这是结构校验，不等同于 JVM 完整类型验证，也不能证明运行行为完全一致。
 
 ## 参数
 
-默认启用完整解耦推荐参数：`--mode ldc-sites`、`--verify true`、`--fail-on-constant-pool-overflow true`、`--fail-on-unsupported-attribute true`。
-
-输入输出参数：
+默认启用 `--mode ldc-sites`、`--verify true`、`--fail-on-constant-pool-overflow true` 和 `--fail-on-unsupported-attribute true`。
 
 | 参数 | 说明 |
 | --- | --- |
-| `--input <path>` | 单个输入 JAR。 |
-| `--output <path>` | 单个输出 JAR。省略时输出为 `<原文件名>_decoupled.jar`，例如 `game.jar -> game_decoupled.jar`。 |
+| `--input <path>` | 单个输入 Jar，与 `--input-dir` 二选一。 |
+| `--output <path>` | 输出 Jar，默认 `<输入文件名>_decoupled.jar`。 |
 | `--input-dir <path>` | 批处理输入目录。 |
-| `--output-dir <path>` | 批处理输出目录。省略时输出到每个输入 JAR 旁边。 |
-| `--include <glob>` | 批处理 include glob，默认 `*.jar`。 |
-| `--exclude <glob>` | 批处理 exclude glob，默认无。 |
-| `--report <path>` | 输出 JSON report。省略时只打印控制台摘要。 |
-| `--mode <scan\|string-constants\|ldc-sites>` | 处理模式，默认 `ldc-sites`。 |
+| `--output-dir <path>` | 批处理输出目录，默认写到每个输入 Jar 旁边。 |
+| `--include <glob>` | 批处理包含模式，默认 `*.jar`。 |
+| `--exclude <glob>` | 批处理排除模式，默认无。 |
+| `--report <path>` | 除控制台摘要外，另写入 JSON 报告。 |
+| `--mode <scan\|string-constants\|ldc-sites>` | 选择处理模式。 |
 
-布尔参数可以只写 flag，也可以显式写 `true` 或 `false`，例如 `--verify`、`--verify true`、`--verify false` 都合法。只支持双横杠长参数，不支持 `-verify false`。
+布尔参数可直接写 flag，也可显式指定 `true` / `false`，如 `--verify` 或 `--verify false`。参数使用双横杠长选项。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--dry-run [true\|false]` | `false` | 只分析，不写输出。 |
-| `--verify [true\|false]` | `true` | 用 ASM 解析重写后的 class，确认 class 结构可读。 |
-| `--reproducible [true\|false]` | `false` | 固定输出 JAR entry 时间戳，并使用稳定 entry 顺序。 |
-| `--fail-on-constant-pool-overflow [true\|false]` | `true` | 常量池增长超过 JVM 上限时直接失败。 |
-| `--fail-on-unsupported-attribute [true\|false]` | `true` | 遇到暂不支持但可能包含 bytecode offset 的属性时直接失败。 |
-| `--strip-signatures [true\|false]` | `false` | 移除 `META-INF/*.SF`、`*.RSA`、`*.DSA`、`*.EC` 等签名文件。 |
-| `--quiet [true\|false]` | `false` | 不打印控制台摘要。 |
-| `--verbose [true\|false]` | `false` | 保留给更详细输出使用。 |
-| `--help [true\|false]` | `false` | 打印帮助。 |
-
-## 三种模式
-
-### `scan`
-
-只扫描，不修改 JAR。
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --mode scan --report scan.json
-```
-
-报告会统计 class 数量、字符串 `ldc` / `ldc_w` 使用点数量、共享 `CONSTANT_String`、共享 `CONSTANT_Utf8`、被字符串加载点和元数据同时引用的 UTF8、常量池大小、warning 和逐 class 详情。适合在改写前后各跑一次。
-
-### `string-constants`
-
-只解耦常量池里的 `CONSTANT_String -> CONSTANT_Utf8` 这一层，不修改方法字节码，所以不能保证每个 `ldc` 使用点都独立。
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --mode string-constants
-```
-
-这个模式会处理多个 `CONSTANT_String` 共享同一个 `CONSTANT_Utf8`，以及字符串使用的 UTF8 同时被类名、方法名、字段名、描述符等元数据引用的情况。它只在必要时追加新的 UTF8，已经独占的映射不会被改。
-
-### `ldc-sites`
-
-完整解耦模式，也是默认模式。目标是 `每个字符串 ldc / ldc_w 使用点 -> 独立 CONSTANT_String -> 独立 CONSTANT_Utf8`。
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar
-```
-
-该模式会重写方法 `Code` 属性，并更新普通 branch offset、`tableswitch`、`lookupswitch`、exception table、`LineNumberTable`、`LocalVariableTable`、`LocalVariableTypeTable` 和 `StackMapTable`。
-
-它不会无条件改写所有字符串加载点：已经独立的加载点不改；新常量池 index 小于等于 255 时，`ldc` 仍保持 `ldc`；只有 index 超出 1 字节范围时，才把 `ldc` 扩成 `ldc_w`。
+| `--dry-run` | `false` | 分析指定改写操作，不写入输出 Jar。 |
+| `--verify` | `true` | 检查 class 结构及帧表中的未初始化对象引用。 |
+| `--reproducible` | `false` | 使用稳定的条目顺序和固定时间戳。 |
+| `--fail-on-constant-pool-overflow` | `true` | 常量池增长超出 JVM 上限时失败。 |
+| `--fail-on-unsupported-attribute` | `true` | 遇到不支持且可能携带字节码偏移的属性时失败。 |
+| `--strip-signatures` | `false` | 从输出中移除 Jar 签名文件。 |
+| `--quiet` | `false` | 不打印控制台摘要。 |
+| `--verbose` | `false` | 预留选项，目前无实际作用。 |
+| `--help` | `false` | 打印帮助。 |
 
 ## 批处理
 
 ```bash
-java -jar jar-string-decoupler.jar \
-  --input-dir jars-in \
-  --output-dir jars-out \
-  --include "*.jar" \
-  --exclude "*sources.jar" \
-  --report batch-report.json
+java "-Dfile.encoding=UTF-8" -jar jar-string-decoupler.jar --input-dir jars-in --output-dir jars-out --include "*.jar" --exclude "*sources.jar" --report batch-report.json
 ```
 
-省略 `--output-dir` 时，输出会写到每个输入 JAR 旁边，例如 `jars-in/a.jar -> jars-in/a_decoupled.jar`。
-
-## 签名 JAR
-
-修改 class 后，原 JAR 签名会失效。工具会报告签名 JAR；如果希望输出时移除 `META-INF/*.SF`、`*.RSA`、`*.DSA`、`*.EC` 等签名文件，使用：
-
-```bash
-java -jar jar-string-decoupler.jar --input input.jar --strip-signatures
-```
+省略 `--output-dir` 时，`jars-in/a.jar` 输出为 `jars-in/a_decoupled.jar`。
 
 ## 当前限制
 
-- Code 属性内的 `RuntimeVisibleTypeAnnotations` 和 `RuntimeInvisibleTypeAnnotations` 暂不支持，因为它们可能携带 bytecode offset。
-- 条件分支 widening 暂未实现。如果重写后普通 16-bit branch offset 超出范围，会失败，而不是静默生成错误 class。
-- 工具通过追加新常量实现解耦，不会删除或压缩旧常量池项。
-- `--verify` 只验证 class 结构可被 ASM 解析，不会执行 JAR，也不能证明运行行为完全一致。
+- 改写方法时不支持 Code 内的 `RuntimeVisibleTypeAnnotations` 和 `RuntimeInvisibleTypeAnnotations` 属性。
+- 不扩展短分支指令，16 位分支偏移超出范围时改写失败。
+- 保留旧常量池项，不压缩常量池，也不重新计算整个类的帧表。
+- 修改 class 后 Jar 签名会失效。可用 `--strip-signatures` 移除 `META-INF/*.SF`、`*.RSA`、`*.DSA`、`*.EC` 签名文件。
 
-## 开发环境
+## 构建与测试
 
-要求 Java 17+，使用仓库自带 Maven Wrapper。
+使用 JDK 17+ 和仓库自带的 Maven Wrapper，无需单独安装 Maven。
 
-| 命令 | 用途 |
-| --- | --- |
-| `./mvnw -v` | 查看 Maven 和 Java 版本。 |
-| `./mvnw test` | 运行测试。 |
-| `./mvnw package` | 打包 fat jar，输出 `target/jar-string-decoupler-1.0.0-all.jar`。 |
+Windows PowerShell：
 
-测试样本位于 `test-fixtures/jars/sample1.jar` 和 `test-fixtures/jars/sample2.jar`。
+```powershell
+$env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8'
+.\mvnw.cmd test
+.\mvnw.cmd clean package
+```
+
+Linux / macOS：
+
+```bash
+export JAVA_TOOL_OPTIONS='-Dfile.encoding=UTF-8'
+./mvnw test
+./mvnw clean package
+```
+
+产物为 `target/jar-string-decoupler-1.0.1-all.jar`，已包含运行依赖。
+
+测试使用 `test-fixtures/jars/sample1.jar`、`sample2.jar` 及动态生成的类，覆盖常量池和帧编码边界、分支与 switch、局部变量及操作数栈中的未初始化对象、JVM 加载执行，以及校验失败时保留已有输出。1.0.1 的测试已在 JDK 17、25 下通过。

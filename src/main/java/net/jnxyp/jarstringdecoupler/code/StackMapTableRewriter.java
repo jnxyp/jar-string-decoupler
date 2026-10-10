@@ -5,12 +5,31 @@ import net.jnxyp.jarstringdecoupler.classfile.ClassReader;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 
 final class StackMapTableRewriter {
     private final OffsetMap offsetMap;
+    private final Set<Integer> oldNewInstructions;
+    private final Set<Integer> newNewInstructions;
 
-    StackMapTableRewriter(OffsetMap offsetMap) {
+    StackMapTableRewriter(OffsetMap offsetMap, byte[] oldCode, byte[] newCode) throws IOException {
         this.offsetMap = offsetMap;
+        this.oldNewInstructions = newInstructionOffsets(oldCode);
+        this.newNewInstructions = newInstructionOffsets(newCode);
+    }
+
+    private static Set<Integer> newInstructionOffsets(byte[] code) throws IOException {
+        Set<Integer> offsets = new HashSet<>();
+        for (int offset = 0; offset < code.length;) {
+            int length = OpcodeTable.lengthAt(code, offset);
+            if (length <= 0 || offset + length > code.length) {
+                throw new IOException("invalid instruction length at offset " + offset);
+            }
+            if (BytecodeIo.u1(code, offset) == 0xBB) offsets.add(offset);
+            offset += length;
+        }
+        return offsets;
     }
 
     byte[] rewrite(byte[] bytes) throws IOException {
@@ -85,8 +104,16 @@ final class StackMapTableRewriter {
             int tag = reader.readU1();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             out.write(tag);
-            if (tag == 7 || tag == 8) {
+            if (tag == 7) {
                 ClassIo.writeU2(out, reader.readU2());
+            } else if (tag == 8) {
+                // Unlike Object's constant-pool index, Uninitialized stores the NEW bytecode offset.
+                int oldOffset = reader.readU2();
+                int newOffset = offsetMap.map(oldOffset);
+                if (!oldNewInstructions.contains(oldOffset) || !newNewInstructions.contains(newOffset)) {
+                    throw new IOException("Uninitialized offset does not reference NEW: " + oldOffset + " -> " + newOffset);
+                }
+                ClassIo.writeU2(out, newOffset);
             } else if (tag < 0 || tag > 8) {
                 throw new IOException("invalid verification_type_info tag: " + tag);
             }

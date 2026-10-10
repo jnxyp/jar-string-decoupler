@@ -119,7 +119,7 @@ public record Options(
         out.println("  --exclude <glob>                           Batch exclude glob (default: none)");
         out.println("  --report <path>                            Write JSON report (default: none)");
         out.println("  --dry-run [true|false]                     Analyze without writing output (default: false)");
-        out.println("  --verify [true|false]                      Parse rewritten classes with ASM (default: true)");
+        out.println("  --verify [true|false]                      Check class structure and uninitialized frame references (default: true)");
         out.println("  --reproducible [true|false]                Stable timestamps and entry order (default: false)");
         out.println("  --fail-on-constant-pool-overflow [true|false]");
         out.println("                                             Fail instead of skipping overflow classes (default: true)");
